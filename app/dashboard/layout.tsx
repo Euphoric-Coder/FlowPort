@@ -1,21 +1,23 @@
-'use client';
+import { redirect } from 'next/navigation';
+import { DashboardShell } from '@/components/layout/dashboard-shell';
+import { getCurrentSessionContext } from '@/lib/auth';
 
-import { useState } from 'react';
-import { DashboardSidebar } from '@/components/layout/sidebar';
-import { DashboardHeader } from '@/components/layout/header';
-import { MobileSidebar } from '@/components/layout/sidebar';
+export const dynamic = 'force-dynamic';
 
-export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+export default async function DashboardLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const sessionContext = await getCurrentSessionContext();
+
+  if (!sessionContext) {
+    redirect('/login');
+  }
 
   return (
-    <div className="flex min-h-screen">
-      <DashboardSidebar />
-      <MobileSidebar open={mobileNavOpen} onOpenChange={setMobileNavOpen} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <DashboardHeader onOpenMobileNav={() => setMobileNavOpen(true)} />
-        <main className="flex-1 p-4 sm:p-6">{children}</main>
-      </div>
-    </div>
+    <DashboardShell sessionContext={sessionContext}>
+      {children}
+    </DashboardShell>
   );
 }

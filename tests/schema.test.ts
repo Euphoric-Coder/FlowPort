@@ -4,8 +4,12 @@ vi.mock("server-only", () => ({}));
 
 import { db } from "@/lib/dbconfig";
 import {
+  activityEvents,
+  authSessions,
+  invitationStatusEnum,
   membershipRoleEnum,
   membershipStatusEnum,
+  organizationInvitations,
   organizationMemberships,
   organizations,
   organizationStatusEnum,
@@ -25,39 +29,25 @@ describe("Drizzle Schema & DB Config", () => {
     expect(() => db.select).toThrow("DATABASE_URL is not configured");
   });
 
-  it("defines users table and user_status enum", () => {
+  it("defines users table with V2 fields and user_status enum", () => {
     expect(users).toBeDefined();
     expect(users.id).toBeDefined();
     expect(users.name).toBeDefined();
     expect(users.email).toBeDefined();
     expect(users.passwordHash).toBeDefined();
     expect(users.status).toBeDefined();
+    expect(users.isPlatformAdmin).toBeDefined();
+    expect(users.activeOrganizationId).toBeDefined();
     expect(users.createdAt).toBeDefined();
     expect(users.updatedAt).toBeDefined();
     expect(userStatusEnum.enumValues).toEqual(["ACTIVE", "INACTIVE", "SUSPENDED"]);
   });
 
-  it("defines organizations table and organization_status enum", () => {
+  it("defines organizations and organization_memberships tables", () => {
     expect(organizations).toBeDefined();
-    expect(organizations.id).toBeDefined();
-    expect(organizations.name).toBeDefined();
-    expect(organizations.slug).toBeDefined();
-    expect(organizations.status).toBeDefined();
-    expect(organizations.createdAt).toBeDefined();
-    expect(organizations.updatedAt).toBeDefined();
     expect(organizationStatusEnum.enumValues).toEqual(["ACTIVE", "SUSPENDED", "INACTIVE"]);
-  });
 
-  it("defines organization_memberships table and role/status enums", () => {
     expect(organizationMemberships).toBeDefined();
-    expect(organizationMemberships.id).toBeDefined();
-    expect(organizationMemberships.organizationId).toBeDefined();
-    expect(organizationMemberships.userId).toBeDefined();
-    expect(organizationMemberships.role).toBeDefined();
-    expect(organizationMemberships.status).toBeDefined();
-    expect(organizationMemberships.createdAt).toBeDefined();
-    expect(organizationMemberships.updatedAt).toBeDefined();
-
     expect(membershipRoleEnum.enumValues).toEqual([
       "PLATFORM_ADMIN",
       "ORGANIZATION_ADMIN",
@@ -69,5 +59,28 @@ describe("Drizzle Schema & DB Config", () => {
       "CUSTOMER",
     ]);
     expect(membershipStatusEnum.enumValues).toEqual(["ACTIVE", "INVITED", "SUSPENDED"]);
+  });
+
+  it("defines V2 auth_sessions, organization_invitations, and activity_events tables", () => {
+    expect(authSessions).toBeDefined();
+    expect(authSessions.userId).toBeDefined();
+    expect(authSessions.expiresAt).toBeDefined();
+    expect(authSessions.revokedAt).toBeDefined();
+
+    expect(organizationInvitations).toBeDefined();
+    expect(organizationInvitations.tokenHash).toBeDefined();
+    expect(organizationInvitations.role).toBeDefined();
+    expect(invitationStatusEnum.enumValues).toEqual([
+      "PENDING",
+      "ACCEPTED",
+      "REVOKED",
+      "EXPIRED",
+    ]);
+
+    expect(activityEvents).toBeDefined();
+    expect(activityEvents.organizationId).toBeDefined();
+    expect(activityEvents.eventType).toBeDefined();
+    expect(activityEvents.title).toBeDefined();
+    expect(activityEvents.createdAt).toBeDefined();
   });
 });

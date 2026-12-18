@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 import {
+  BarChart3,
   Bell,
   Boxes,
+  Building2,
   ChevronLeft,
   ClipboardList,
   Gauge,
@@ -14,14 +16,16 @@ import {
   Settings,
   Sparkles,
   Truck,
+  Users,
   Warehouse,
-  BarChart3,
 } from 'lucide-react';
 import { FlowPortLogo, Wordmark } from '@/components/shared/logo';
+import { useAuthSession } from '@/components/shared/session-context';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { canAccessDashboardPath, ROLE_LABELS } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 
 export const navGroups = [
@@ -50,6 +54,13 @@ export const navGroups = [
     ],
   },
   {
+    section: 'Administration',
+    items: [
+      { href: '/dashboard/members', label: 'Members', icon: Users },
+      { href: '/dashboard/organizations', label: 'Organizations', icon: Building2 },
+    ],
+  },
+  {
     section: 'System',
     items: [
       { href: '/dashboard/notifications', label: 'Notifications', icon: Bell },
@@ -58,11 +69,32 @@ export const navGroups = [
   },
 ];
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'FP';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 function NavLinks({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
+  const { effectiveRole, user, activeMembership } = useAuthSession();
+
+  const hasWorkspace = Boolean(activeMembership) || user.isPlatformAdmin;
+
+  const visibleGroups = navGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => {
+        if (!hasWorkspace) return item.href === '/dashboard/settings';
+        return canAccessDashboardPath(effectiveRole, item.href, user.isPlatformAdmin);
+      }),
+    }))
+    .filter((group) => group.items.length > 0);
+
   return (
     <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
-      {navGroups.map((group) => (
+      {visibleGroups.map((group) => (
         <div key={group.section}>
           {collapsed ? (
             <div className="mx-auto mb-2 h-px w-8 bg-border" />
@@ -81,7 +113,7 @@ function NavLinks({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: 
                   className={cn(
                     'flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
                     active && 'bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary',
-                    collapsed && 'justify-center px-2'
+                    collapsed && 'justify-center px-2',
                   )}
                 >
                   <item.icon className={cn('h-[18px] w-[18px] shrink-0', active && 'text-primary')} />
@@ -109,26 +141,32 @@ function NavLinks({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: 
 }
 
 function SidebarFooter({ collapsed }: { collapsed: boolean }) {
+  const { user, activeMembership, effectiveRole } = useAuthSession();
+  const roleLabel = effectiveRole ? ROLE_LABELS[effectiveRole] : 'Onboarding';
+  const orgLabel =
+    activeMembership?.organizationName ??
+    (user.isPlatformAdmin ? 'Platform Administration' : 'No organization');
+
   return (
     <div className={cn('border-t border-border/60 p-3', collapsed && 'px-2')}>
       <div className={cn('rounded-lg bg-elevated p-3', collapsed && 'p-2')}>
         <div className="flex items-center gap-3">
           <Avatar className="h-9 w-9 border border-border">
             <AvatarFallback className="bg-gradient-to-br from-blue-600 to-cyan-500 text-xs font-semibold text-white">
-              AM
+              {getInitials(user.name)}
             </AvatarFallback>
           </Avatar>
           {!collapsed && (
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">Alex Morgan</p>
-              <p className="truncate text-xs text-muted-foreground">Operations Manager</p>
+              <p className="truncate text-sm font-medium">{user.name}</p>
+              <p className="truncate text-xs text-muted-foreground">{roleLabel}</p>
             </div>
           )}
         </div>
         {!collapsed && (
           <>
             <div className="mt-3 flex items-center justify-between rounded-md border border-border/60 bg-background px-2.5 py-1.5">
-              <span className="truncate text-xs text-muted-foreground">FlowPort Demo Workspace</span>
+              <span className="truncate text-xs text-muted-foreground">{orgLabel}</span>
               <span className="ml-2 h-1.5 w-1.5 shrink-0 animate-pulse-dot rounded-full bg-emerald-500" />
             </div>
             <Button
@@ -168,7 +206,7 @@ export function DashboardSidebar() {
       data-collapsed={collapsed}
       className={cn(
         'sticky top-0 hidden h-screen shrink-0 flex-col border-r border-border/60 bg-sidebar transition-[width] duration-200 md:flex',
-        collapsed ? 'w-[68px]' : 'w-60'
+        collapsed ? 'w-[68px]' : 'w-60',
       )}
     >
       <BrandHeader collapsed={collapsed} />

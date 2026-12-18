@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { signIn } from 'next-auth/react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -20,21 +21,46 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>;
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [showPassword, setShowPassword] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({ resolver: zodResolver(schema) });
 
+  const rawCallback = searchParams.get('callbackUrl');
+  const callbackUrl =
+    rawCallback && rawCallback.startsWith('/') && !rawCallback.startsWith('//')
+      ? rawCallback
+      : '/dashboard';
+
   const onSubmit = async (values: FormValues) => {
-    await new Promise((r) => setTimeout(r, 700));
-    toast.success('Demo sign-in successful', {
-      description: `${values.email} — redirecting to your workspace (demo mode, no real authentication).`,
+    setAuthError(null);
+    const result = await signIn('credentials', {
+      email: values.email.trim().toLowerCase(),
+      password: values.password,
+      redirect: false,
     });
-    router.push('/dashboard');
+
+    if (!result || result.error) {
+      const msg =
+        result?.error && result.error !== 'CredentialsSignin'
+          ? result.error
+          : 'Invalid email or password';
+      setAuthError(msg);
+      toast.error('Sign in failed', { description: msg });
+      return;
+    }
+
+    toast.success('Signed in', {
+      description: 'Welcome back to your FlowPort workspace.',
+    });
+    router.push(callbackUrl);
+    router.refresh();
   };
 
   return (
@@ -45,23 +71,29 @@ export default function LoginPage() {
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+          {authError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500"
+            >
+              {authError}
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="email">Work email</Label>
-            <Input id="email" type="email" placeholder="you@company.com" {...register('email')} />
+            <Input id="email" type="email" placeholder="you@company.com" autoComplete="email" {...register('email')} />
             {errors.email && <p className="text-xs text-red-500">{errors.email.message}</p>}
           </div>
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <Label htmlFor="password">Password</Label>
-              <button type="button" className="text-xs text-muted-foreground hover:text-foreground" tabIndex={-1}>
-                Forgot password?
-              </button>
             </div>
             <div className="relative">
               <Input
                 id="password"
                 type={showPassword ? 'text' : 'password'}
                 placeholder="••••••••"
+                autoComplete="current-password"
                 {...register('password')}
               />
               <button
@@ -79,9 +111,6 @@ export default function LoginPage() {
             {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
             {isSubmitting ? 'Signing in…' : 'Sign In'}
           </Button>
-          <p className="text-center text-xs text-muted-foreground">
-            Demo interface — any valid-format credentials sign you into the simulated workspace.
-          </p>
         </form>
         <p className="mt-5 text-center text-sm text-muted-foreground">
           Don&apos;t have an account?{' '}
@@ -91,5 +120,22 @@ export default function LoginPage() {
         </p>
       </CardContent>
     </Card>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <Card className="relative w-full max-w-md">
+          <CardHeader className="text-center">
+            <CardTitle className="text-2xl">Welcome back</CardTitle>
+            <CardDescription>Loading sign-in form…</CardDescription>
+          </CardHeader>
+        </Card>
+      }
+    >
+      <LoginForm />
+    </Suspense>
   );
 }

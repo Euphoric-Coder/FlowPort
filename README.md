@@ -1,18 +1,19 @@
-# FlowPort — Version 1.2
+# FlowPort — Version 2.0
 
 **Intelligent Logistics & Supply Chain Management**
 *Move Smarter. Deliver Better.*
 
-FlowPort is a unified full-stack Next.js application powered by **NeonDB PostgreSQL** and **Drizzle ORM**.
+FlowPort is a unified full-stack Next.js application powered by **NeonDB PostgreSQL**, **Drizzle ORM**, **Auth.js**, and **Neon Realtime**.
 
 ---
 
 ## Tech Stack
 
 - **Framework**: Next.js 13.5 (App Router) + React 18 + TypeScript
+- **Authentication**: Auth.js (`next-auth` v4) + Argon2id (`@node-rs/argon2`) + PostgreSQL-backed revocable sessions (`auth_sessions`)
+- **Database**: NeonDB Serverless PostgreSQL (`@neondatabase/serverless`) + Drizzle ORM (`drizzle-orm/neon-http`) + Drizzle Kit
+- **Realtime**: Neon Realtime (`@neon/realtime`, `@neon/realtime-drizzle`, `@neon/realtime-react`) with server-sealed authorized queries
 - **Styling & UI**: Tailwind CSS + Radix UI (shadcn/ui) + Framer Motion + Recharts
-- **Database**: NeonDB (Serverless PostgreSQL via `@neondatabase/serverless`)
-- **ORM & Migrations**: Drizzle ORM (`drizzle-orm/neon-http`) + Drizzle Kit
 - **Testing**: Vitest
 
 ---
@@ -25,7 +26,7 @@ npm install
 
 ---
 
-## NeonDB Environment Setup
+## Environment Setup
 
 Copy `.env.example` to `.env.local`:
 
@@ -33,20 +34,23 @@ Copy `.env.example` to `.env.local`:
 cp .env.example .env.local
 ```
 
-Configure your Neon connection strings in `.env.local`:
+Configure the required variables in `.env.local`:
 
 ```dotenv
-DATABASE_URL=postgresql://USER:PASSWORD@ep-sample-pooler.region.neon.tech/flowport?sslmode=require
-DIRECT_DATABASE_URL=postgresql://USER:PASSWORD@ep-sample.region.neon.tech/flowport?sslmode=require
+DATABASE_URL=your_neon_pooled_connection_string
+NEON_REALTIME_URL=your_neon_realtime_url
+NEON_REALTIME_SECRET=your_neon_realtime_secret
+
+NEXTAUTH_URL=http://localhost:3000
+NEXTAUTH_SECRET=replace_with_a_strong_random_secret
 ```
 
-- `DATABASE_URL` (pooled Neon URL) is used server-side in `lib/dbconfig.ts` (`import "server-only"`).
-- `DIRECT_DATABASE_URL` (direct Neon URL) is used by `drizzle.config.ts` for schema migrations.
-- Never expose database credentials via `NEXT_PUBLIC_*` environment variables or commit `.env.local`.
+- Keep `DATABASE_URL`, `NEON_REALTIME_SECRET`, and `NEXTAUTH_SECRET` strictly server-side (never prefix with `NEXT_PUBLIC_`).
+- In production, `NEXTAUTH_SECRET` is required.
 
 ---
 
-## Drizzle Commands
+## Database Migrations & Commands
 
 ```bash
 npm run db:generate  # Generate SQL migrations from lib/schema.ts
@@ -58,7 +62,7 @@ npm run db:check     # Verify schema matches migrations
 
 ---
 
-## Running the Application
+## Running & Testing
 
 ```bash
 npm run dev        # Start full-stack dev server at http://localhost:3000
@@ -71,42 +75,16 @@ npm run start      # Start production server
 
 ---
 
-## API Health Endpoint
+## Version 2.0 Capabilities
 
-- **`GET /api/health`** — Executes `SELECT 1` against Neon PostgreSQL via Drizzle (`app/api/health/route.ts`).
-  - Returns HTTP `200` with `{ "success": true, "status": "connected", "database": "Neon PostgreSQL" }` when connected.
-  - Returns HTTP `503` with `{ "success": false, "status": "disconnected" }` when unavailable.
-
----
-
-## Project Structure
-
-```
-FlowPort/
-├── app/
-│   ├── api/health/route.ts   # Server-side Neon PostgreSQL health endpoint
-│   ├── (marketing)/          # Public site: /, /features, /solutions, /pricing
-│   ├── (auth)/               # /login, /register (simulated UI)
-│   └── dashboard/            # Operations dashboard modules
-├── components/               # UI components
-├── data/mock/                # Deterministic mock dataset
-├── drizzle/                  # Version-controlled SQL migrations & journal
-├── lib/
-│   ├── dbconfig.ts           # Server-only Neon HTTP Drizzle client
-│   ├── schema.ts             # Foundational Drizzle schema (users, organizations, memberships)
-│   ├── seed.ts               # Deterministic database seed script
-│   ├── api-client.ts         # Typed API client helper
-│   └── utils.ts              # Shared UI utilities
-├── tests/                    # Vitest tests
-├── drizzle.config.ts         # Root Drizzle Kit config
-└── .env.example              # Sanitized environment template
-```
+- **Authentication & Sessions**: Registration (`POST /api/auth/register`), Credentials Login (`/api/auth/[...nextauth]`), Argon2id password hashing, HttpOnly cookies, rate limiting, and server-side session revocation (`POST /api/auth/logout`).
+- **Multi-Tenant Organizations**: Organization creation (`POST /api/organizations`), active workspace switching (`POST /api/organizations/switch`), member management (`GET/PATCH /api/organizations/members`), and hashed-token invitations (`POST /api/organizations/invitations`, `POST /api/organizations/invitations/accept`).
+- **Role-Based Dashboards**: Server-enforced permissions (`lib/permissions.ts`) and tailored dashboard views for `PLATFORM_ADMIN`, `ORGANIZATION_ADMIN`, `OPERATIONS_MANAGER`, `WAREHOUSE_MANAGER`, `FLEET_MANAGER`, `MERCHANT`, `DRIVER`, and `CUSTOMER`.
+- **Live Organization Activity Feed**: Real-time updates on `activity_events` via Neon Realtime server-sealed Drizzle queries (`GET /api/realtime/activity`), scoped to the authenticated user's verified active organization.
 
 ---
 
-## Current V1 Limitations
+## Current V2 Scope Limitations
 
-- **Authentication & RBAC**: Not implemented yet — `/login` and `/register` remain simulated UI flows (scheduled for Version 2.0).
-- **Dashboard Data**: Orders, shipments, warehouses, inventory, fleet, routes, and AI Control Tower use deterministic mock data in `data/mock/index.ts`.
-- **Transactions**: `drizzle-orm/neon-http` is used for simple queries in V1; future versions requiring interactive multi-step transactions (e.g., inventory reservations) will use a transaction-capable driver where needed.
-- **No External AI APIs**: All AI Control Tower insights are simulated locally.
+- Business logistics modules (orders, shipments, warehouses, inventory, fleet, routes, AI Control Tower) use clearly labeled demonstration data (`data/mock/index.ts`) until Version 3+.
+- No external AI APIs are used.

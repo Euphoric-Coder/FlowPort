@@ -20,7 +20,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         {children}
       </main>
       <footer className="border-t border-border/60 py-4 text-center text-xs text-muted-foreground">
-        © 2026 FlowPort — product demo interface. No real credentials are stored.
+        © 2026 FlowPort — Intelligent Logistics &amp; Supply Chain Platform.
       </footer>
     </div>
   );

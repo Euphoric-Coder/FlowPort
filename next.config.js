@@ -4,6 +4,9 @@ const nextConfig = {
     ignoreDuringBuilds: true,
   },
   images: { unoptimized: true },
+  experimental: {
+    serverComponentsExternalPackages: ['@node-rs/argon2', 'ws'],
+  },
 };
 
 module.exports = nextConfig;

@@ -1,23 +1,39 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { signOut } from 'next-auth/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   Bell,
+  Boxes,
+  Building2,
   Check,
   ChevronDown,
   ChevronsUpDown,
+  ClipboardList,
+  Gauge,
+  LayoutDashboard,
   LogOut,
+  MapPinned,
   Menu,
+  Plus,
   Search,
-  Settings,
+  Settings as SettingsIcon,
+  ShieldCheck,
+  Sparkles,
+  Truck,
   User,
+  Users,
+  Warehouse,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { toast } from 'sonner';
 import { FlowPortLogo } from '@/components/shared/logo';
+import { useAuthSession } from '@/components/shared/session-context';
 import { ThemeToggle } from '@/components/shared/theme-toggle';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -29,9 +45,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { notifications } from '@/data/mock';
+import { canAccessDashboardPath, ROLE_LABELS } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
-import type { LucideIcon } from 'lucide-react';
-import { LayoutDashboard, ClipboardList, Truck, Warehouse, Boxes, Gauge, MapPinned, BarChart3, Sparkles, Settings as SettingsIcon, Building2 } from 'lucide-react';
 
 const breadcrumbs: Record<string, string> = {
   dashboard: 'Dashboard',
@@ -45,10 +60,13 @@ const breadcrumbs: Record<string, string> = {
   'ai-control-tower': 'AI Control Tower',
   notifications: 'Notifications',
   settings: 'Settings',
+  members: 'Members',
+  organizations: 'Organizations',
+  onboarding: 'Onboarding',
 };
 
 const searchIndex: Array<{ label: string; href: string; icon: LucideIcon; hint: string }> = [
-  { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, hint: 'Operations overview' },
+  { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, hint: 'Role overview' },
   { label: 'Orders', href: '/dashboard/orders', icon: ClipboardList, hint: 'Order management' },
   { label: 'Shipments', href: '/dashboard/shipments', icon: Truck, hint: 'Shipment tracking' },
   { label: 'Warehouses', href: '/dashboard/warehouses', icon: Warehouse, hint: 'Facility operations' },
@@ -57,14 +75,26 @@ const searchIndex: Array<{ label: string; href: string; icon: LucideIcon; hint: 
   { label: 'Route Planning', href: '/dashboard/routes', icon: MapPinned, hint: 'Route optimization' },
   { label: 'Analytics', href: '/dashboard/analytics', icon: BarChart3, hint: 'Business intelligence' },
   { label: 'AI Control Tower', href: '/dashboard/ai-control-tower', icon: Sparkles, hint: 'Intelligence center' },
+  { label: 'Members', href: '/dashboard/members', icon: Users, hint: 'Team & invitations' },
+  { label: 'Organizations', href: '/dashboard/organizations', icon: Building2, hint: 'Platform tenants' },
   { label: 'Settings', href: '/dashboard/settings', icon: SettingsIcon, hint: 'Workspace preferences' },
 ];
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'FP';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export function DashboardHeader({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const { user, memberships, activeMembership, effectiveRole } = useAuthSession();
   const segments = pathname.split('/').filter(Boolean);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
+  const [switchingOrg, setSwitchingOrg] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -80,18 +110,64 @@ export function DashboardHeader({ onOpenMobileNav }: { onOpenMobileNav: () => vo
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
+  const allowedSearchItems = useMemo(
+    () =>
+      searchIndex.filter((s) =>
+        canAccessDashboardPath(effectiveRole, s.href, user.isPlatformAdmin),
+      ),
+    [effectiveRole, user.isPlatformAdmin],
+  );
+
   const results = useMemo(() => {
-    if (!query.trim()) return searchIndex;
+    if (!query.trim()) return allowedSearchItems;
     const q = query.toLowerCase();
-    return searchIndex.filter((s) => s.label.toLowerCase().includes(q) || s.hint.toLowerCase().includes(q));
-  }, [query]);
+    return allowedSearchItems.filter(
+      (s) => s.label.toLowerCase().includes(q) || s.hint.toLowerCase().includes(q),
+    );
+  }, [query, allowedSearchItems]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const handleSwitchOrg = async (organizationId: string | null) => {
+    setSwitchingOrg(true);
+    try {
+      const res = await fetch('/api/organizations/switch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ organizationId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        toast.error(data.error || 'Unable to switch organization');
+        return;
+      }
+      toast.success('Workspace updated');
+      router.push('/dashboard');
+      router.refresh();
+    } finally {
+      setSwitchingOrg(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Proceed with Auth.js cookie clear regardless
+    }
+    await signOut({ callbackUrl: '/login' });
+  };
+
+  const roleLabel = effectiveRole ? ROLE_LABELS[effectiveRole] : 'Onboarding';
+  const activeOrgLabel =
+    activeMembership?.organizationName ??
+    (user.isPlatformAdmin ? 'Platform View' : 'Select Workspace');
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/70 backdrop-blur-xl">
       <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
-        <Button variant="ghost" size="icon" className="md:hidden" onClick={onOpenMobileNav} aria-label="Open navigation">          <Menu className="h-5 w-5" />
+        <Button variant="ghost" size="icon" className="md:hidden" onClick={onOpenMobileNav} aria-label="Open navigation">
+          <Menu className="h-5 w-5" />
         </Button>
 
         {/* Breadcrumb */}
@@ -134,7 +210,7 @@ export function DashboardHeader({ onOpenMobileNav }: { onOpenMobileNav: () => vo
                 <ul className="max-h-80 overflow-y-auto p-1.5">
                   {results.length === 0 && (
                     <li className="px-3 py-6 text-center text-sm text-muted-foreground">
-                      No matches for “{query}”. Try “orders”, “fleet”, or “AI”.
+                      No matches for “{query}”.
                     </li>
                   )}
                   {results.map((r) => (
@@ -156,26 +232,45 @@ export function DashboardHeader({ onOpenMobileNav }: { onOpenMobileNav: () => vo
           )}
         </div>
 
-        {/* Workspace selector */}
+        {/* Workspace / Organization Switcher */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="hidden h-9 gap-2 lg:inline-flex">
+            <Button variant="outline" size="sm" className="hidden h-9 gap-2 lg:inline-flex" disabled={switchingOrg}>
               <FlowPortLogo className="h-4 w-4" />
-              <span className="max-w-[120px] truncate text-xs font-medium">FlowPort Demo</span>
+              <span className="max-w-[140px] truncate text-xs font-medium">{activeOrgLabel}</span>
               <ChevronsUpDown className="h-3.5 w-3.5 text-muted-foreground" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuLabel>Workspaces (demo)</DropdownMenuLabel>
-            <DropdownMenuItem>
-              <FlowPortLogo className="mr-2 h-4 w-4" />
-              FlowPort Demo
-              <Check className="ml-auto h-4 w-4 text-primary" />
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled>
-              <Building2 className="mr-2 h-4 w-4" />
-              Acme Logistics
-              <Badge variant="outline" className="ml-auto text-[10px]">Planned</Badge>
+          <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuLabel>Organizations</DropdownMenuLabel>
+            {user.isPlatformAdmin && (
+              <DropdownMenuItem onClick={() => void handleSwitchOrg(null)}>
+                <ShieldCheck className="mr-2 h-4 w-4 text-primary" />
+                Platform Admin View
+                {!activeMembership && <Check className="ml-auto h-4 w-4 text-primary" />}
+              </DropdownMenuItem>
+            )}
+            {memberships.map((m) => (
+              <DropdownMenuItem
+                key={m.organizationId}
+                onClick={() => void handleSwitchOrg(m.organizationId)}
+              >
+                <Building2 className="mr-2 h-4 w-4" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-medium">{m.organizationName}</p>
+                  <p className="truncate text-[10px] text-muted-foreground">{ROLE_LABELS[m.role]}</p>
+                </div>
+                {activeMembership?.organizationId === m.organizationId && (
+                  <Check className="ml-2 h-4 w-4 shrink-0 text-primary" />
+                )}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <Link href="/dashboard/onboarding">
+                <Plus className="mr-2 h-4 w-4" />
+                Create or Join Organization
+              </Link>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -200,40 +295,38 @@ export function DashboardHeader({ onOpenMobileNav }: { onOpenMobileNav: () => vo
             <button className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-accent" aria-label="Open profile menu">
               <Avatar className="h-8 w-8">
                 <AvatarFallback className="bg-gradient-to-br from-blue-600 to-cyan-500 text-xs font-semibold text-white">
-                  AM
+                  {getInitials(user.name)}
                 </AvatarFallback>
               </Avatar>
               <div className="hidden text-left lg:block">
-                <p className="text-sm font-medium leading-none">Alex Morgan</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">Operations Manager</p>
+                <p className="text-sm font-medium leading-none">{user.name}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{roleLabel}</p>
               </div>
               <ChevronDown className="hidden h-4 w-4 text-muted-foreground lg:block" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuLabel>
-              <p className="text-sm font-medium">Alex Morgan</p>
-              <p className="text-xs font-normal text-muted-foreground">alex.morgan@flowport.demo</p>
+              <p className="text-sm font-medium">{user.name}</p>
+              <p className="text-xs font-normal text-muted-foreground">{user.email}</p>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
               <Link href="/dashboard/settings">
                 <User className="mr-2 h-4 w-4" />
-                Profile & Preferences
+                Profile &amp; Preferences
               </Link>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <Link href="/dashboard/settings">
-                <Settings className="mr-2 h-4 w-4" />
-                Workspace Settings
+              <Link href="/dashboard/onboarding">
+                <Building2 className="mr-2 h-4 w-4" />
+                Switch / Join Org
               </Link>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
-              <Link href="/login">
-                <LogOut className="mr-2 h-4 w-4" />
-                Sign Out
-              </Link>
+            <DropdownMenuItem onClick={() => void handleSignOut()} className="text-red-500 focus:text-red-500">
+              <LogOut className="mr-2 h-4 w-4" />
+              Sign Out
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -241,4 +334,3 @@ export function DashboardHeader({ onOpenMobileNav }: { onOpenMobileNav: () => vo
     </header>
   );
 }
-
