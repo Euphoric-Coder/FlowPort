@@ -44,19 +44,83 @@ import {
 import {
   deliveryPerformance,
   fleetUtilizationData,
-  inventory,
   kpis,
   notifications,
   orders,
-  products,
   shipments,
   shipmentVolume,
   statusDistribution,
   vehicles,
-  warehouses,
 } from '@/data/mock';
 import { ROLE_LABELS } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+
+interface DashboardSummaryData {
+  warehouses: {
+    total: number;
+    active: number;
+    inactive: number;
+    maintenance: number;
+  };
+  products: {
+    total: number;
+    active: number;
+    inactive: number;
+    discontinued: number;
+  };
+  associationCount: number;
+  warehousesPreview: Array<{
+    id: string;
+    code: string;
+    name: string;
+    city: string;
+    country: string;
+    capacity: number | null;
+    capacityUnit: string | null;
+    status: string;
+    productCount: number;
+  }>;
+  productsPreview: Array<{
+    id: string;
+    sku: string;
+    name: string;
+    category: string;
+    unitPrice: string | null;
+    currency: string;
+    status: string;
+  }>;
+}
+
+function useDashboardSummary(orgId: string) {
+  const [summary, setSummary] = useState<DashboardSummaryData | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setSummary(null);
+
+    fetch('/api/dashboard/summary', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled && data.success) {
+          setSummary(data as DashboardSummaryData);
+        }
+      })
+      .catch(() => {
+        // Keep null summary on network error
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId]);
+
+  return { summary, loading };
+}
 
 function DemoNoticeBadge() {
   return (
@@ -177,6 +241,7 @@ function AdminAndOpsDashboard({
 }) {
   const [range, setRange] = useState<'7d' | '30d'>('7d');
   const data = shipmentVolume[range];
+  const { summary, loading: summaryLoading } = useDashboardSummary(orgId);
 
   const exportReport = () => {
     const rows = [
@@ -237,6 +302,70 @@ function AdminAndOpsDashboard({
           </>
         }
       />
+
+      {/* Real NeonDB Facilities & Catalog Summary */}
+      <div className="mb-6">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Warehouse className="h-4 w-4 text-primary" />
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              Warehouses &amp; Product Catalog (Live Database)
+            </h2>
+            <Badge variant="outline" className="border-emerald-500/40 text-[10px] text-emerald-500">
+              NeonDB
+            </Badge>
+          </div>
+          <div className="flex gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link href="/dashboard/warehouses">Manage Warehouses</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/dashboard/products">Manage Products</Link>
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <KpiCard
+            label={isOrgAdmin ? 'Total Warehouses' : 'Authorized Warehouses'}
+            value={summaryLoading ? '…' : String(summary?.warehouses.total ?? 0)}
+            icon={Warehouse}
+            accent="blue"
+          />
+          <KpiCard
+            label="Active Warehouses"
+            value={summaryLoading ? '…' : String(summary?.warehouses.active ?? 0)}
+            icon={CheckCircle2}
+            accent="emerald"
+          />
+          <KpiCard
+            label="Total Product Types"
+            value={summaryLoading ? '…' : String(summary?.products.total ?? 0)}
+            icon={Package}
+            accent="cyan"
+          />
+          <KpiCard
+            label={isOrgAdmin ? 'Warehouse–Product Links' : 'Under Maintenance / Inactive WH'}
+            value={
+              summaryLoading
+                ? '…'
+                : isOrgAdmin
+                  ? String(summary?.associationCount ?? 0)
+                  : `${summary?.warehouses.maintenance ?? 0} / ${summary?.warehouses.inactive ?? 0}`
+            }
+            icon={Boxes}
+            accent="violet"
+          />
+        </div>
+      </div>
+
+      <div className="mb-3 flex items-center gap-2">
+        <Activity className="h-4 w-4 text-muted-foreground" />
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          Network Telemetry Overview
+        </h2>
+        <DemoNoticeBadge />
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
         <KpiCard label="Total Shipments (Demo)" value={kpis.totalShipments.value.toLocaleString()} change={kpis.totalShipments.change} icon={Package} accent="blue" />
@@ -371,51 +500,97 @@ function AdminAndOpsDashboard({
 }
 
 function WarehouseManagerDashboard({ orgId, orgName }: { orgId: string; orgName: string }) {
-  const lowStock = inventory.filter((i) => i.status === 'Low Stock' || i.status === 'Critical' || i.status === 'Out of Stock');
+  const { summary, loading } = useDashboardSummary(orgId);
 
   return (
     <>
       <PageHeader
         title={`Warehouse Operations — ${orgName}`}
-        subtitle="Warehouse capacity, inventory health, and fulfillment overview."
+        subtitle="Assigned warehouse facilities, configured capacities, and associated catalog products."
         actions={
           <>
-            <DemoNoticeBadge />
+            <Badge variant="outline" className="border-emerald-500/40 text-[10px] text-emerald-500">
+              Live NeonDB
+            </Badge>
             <Button asChild variant="outline">
               <Link href="/dashboard/warehouses">Open Warehouses</Link>
             </Button>
             <Button asChild variant="outline">
-              <Link href="/dashboard/inventory">Manage Inventory</Link>
+              <Link href="/dashboard/products">Product Catalog</Link>
             </Button>
           </>
         }
       />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiCard label="Active Facilities (Demo)" value={String(warehouses.length)} icon={Warehouse} accent="blue" />
-        <KpiCard label="Warehouse Capacity (Demo)" value={`${kpis.warehouseCapacity.value}%`} icon={Boxes} accent="amber" progress={72.4} />
-        <KpiCard label="Tracked SKUs (Demo)" value={String(inventory.length)} icon={Package} accent="cyan" />
-        <KpiCard label="Low/Critical Stock (Demo)" value={String(lowStock.length)} icon={Activity} accent="red" />
+        <KpiCard
+          label="Authorized Warehouses"
+          value={loading ? '…' : String(summary?.warehouses.total ?? 0)}
+          icon={Warehouse}
+          accent="blue"
+        />
+        <KpiCard
+          label="Active Facilities"
+          value={loading ? '…' : String(summary?.warehouses.active ?? 0)}
+          icon={CheckCircle2}
+          accent="emerald"
+        />
+        <KpiCard
+          label="Maintenance / Inactive"
+          value={
+            loading
+              ? '…'
+              : `${summary?.warehouses.maintenance ?? 0} / ${summary?.warehouses.inactive ?? 0}`
+          }
+          icon={Boxes}
+          accent="amber"
+        />
+        <KpiCard
+          label="Catalog Product Types"
+          value={loading ? '…' : String(summary?.products.total ?? 0)}
+          icon={Package}
+          accent="cyan"
+        />
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Facility &amp; Fulfillment Summary (Demo Data)</CardTitle>
-            <CardDescription>Simulated warehouse utilization and pending queues</CardDescription>
+            <CardTitle className="text-base">Authorized Warehouses (Live Database)</CardTitle>
+            <CardDescription>
+              Assigned facilities and associated product counts from NeonDB
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            {warehouses.slice(0, 5).map((w) => (
-              <div key={w.id} className="flex items-center justify-between rounded-lg border border-border/60 p-3">
-                <div>
-                  <p className="text-sm font-medium">{w.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {w.pendingFulfillment} pending fulfillment · {w.utilization}% utilized
-                  </p>
+            {loading ? (
+              <p className="text-sm text-muted-foreground">Loading assigned warehouses…</p>
+            ) : !summary || summary.warehousesPreview.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No warehouses assigned to your account yet. Contact an organization administrator.
+              </p>
+            ) : (
+              summary.warehousesPreview.map((w) => (
+                <div
+                  key={w.id}
+                  className="flex items-center justify-between rounded-lg border border-border/60 p-3"
+                >
+                  <div>
+                    <p className="text-sm font-medium">
+                      {w.name}{' '}
+                      <span className="font-mono text-xs text-muted-foreground">({w.code})</span>
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {w.city}, {w.country} ·{' '}
+                      {w.capacity !== null
+                        ? `${w.capacity.toLocaleString()} ${w.capacityUnit ?? 'units'} capacity`
+                        : 'Capacity not configured'}{' '}
+                      · {w.productCount} associated product{w.productCount === 1 ? '' : 's'}
+                    </p>
+                  </div>
+                  <StatusBadge status={w.status} />
                 </div>
-                <StatusBadge status={w.status} />
-              </div>
-            ))}
+              ))
+            )}
           </CardContent>
         </Card>
 
@@ -479,46 +654,96 @@ function FleetManagerDashboard({ orgId, orgName }: { orgId: string; orgName: str
 }
 
 function MerchantDashboard({ orgId, orgName }: { orgId: string; orgName: string }) {
+  const { summary, loading } = useDashboardSummary(orgId);
+
   return (
     <>
       <PageHeader
         title={`Merchant Portal — ${orgName}`}
-        subtitle="Catalog overview, stock availability, and merchant orders."
+        subtitle="Your authorized product catalog and status summary."
         actions={
           <>
-            <DemoNoticeBadge />
+            <Badge variant="outline" className="border-emerald-500/40 text-[10px] text-emerald-500">
+              Live NeonDB
+            </Badge>
             <Button asChild variant="outline">
-              <Link href="/dashboard/orders">View Orders</Link>
+              <Link href="/dashboard/products">Manage Products</Link>
             </Button>
             <Button asChild variant="outline">
-              <Link href="/dashboard/inventory">Check Stock</Link>
+              <Link href="/dashboard/orders">View Orders (Demo)</Link>
             </Button>
           </>
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <KpiCard label="Active Products (Demo)" value={String(products.length)} icon={Boxes} accent="blue" />
-        <KpiCard label="Recent Orders (Demo)" value={String(orders.length)} icon={ClipboardList} accent="cyan" />
-        <KpiCard label="On-Time Fulfillment (Demo)" value={`${kpis.onTimeRate.value}%`} icon={PackageCheck} accent="emerald" />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <KpiCard
+          label="Authorized Products"
+          value={loading ? '…' : String(summary?.products.total ?? 0)}
+          icon={Boxes}
+          accent="blue"
+        />
+        <KpiCard
+          label="Active Products"
+          value={loading ? '…' : String(summary?.products.active ?? 0)}
+          icon={CheckCircle2}
+          accent="emerald"
+        />
+        <KpiCard
+          label="Inactive / Discontinued"
+          value={
+            loading
+              ? '…'
+              : `${summary?.products.inactive ?? 0} / ${summary?.products.discontinued ?? 0}`
+          }
+          icon={Package}
+          accent="amber"
+        />
+        <KpiCard
+          label="Recent Orders (Demo)"
+          value={String(orders.length)}
+          icon={ClipboardList}
+          accent="cyan"
+        />
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Products &amp; Orders Snapshot (Demo Data)</CardTitle>
-            <CardDescription>Simulated merchant catalog items</CardDescription>
+            <CardTitle className="text-base">Authorized Product Catalog (Live Database)</CardTitle>
+            <CardDescription>Products owned by your merchant account in {orgName}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            {products.slice(0, 6).map((p) => (
-              <div key={p.id} className="flex items-center justify-between rounded-lg border border-border/60 p-3 text-sm">
-                <div>
-                  <p className="font-medium">{p.name}</p>
-                  <p className="text-xs text-muted-foreground">{p.sku} · {p.category}</p>
-                </div>
-                <span className="font-medium">${p.unitValue}</span>
+            {loading ? (
+              <p className="text-sm text-muted-foreground">Loading your products…</p>
+            ) : !summary || summary.productsPreview.length === 0 ? (
+              <div className="flex items-center justify-between rounded-lg border border-dashed border-border p-4 text-xs text-muted-foreground">
+                <span>No merchant products created yet.</span>
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/dashboard/products">Add Product</Link>
+                </Button>
               </div>
-            ))}
+            ) : (
+              summary.productsPreview.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between rounded-lg border border-border/60 p-3 text-sm"
+                >
+                  <div>
+                    <p className="font-medium">{p.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      <span className="font-mono">{p.sku}</span> · {p.category}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium tabular-nums">
+                      {p.unitPrice !== null ? `${p.currency} ${p.unitPrice}` : '—'}
+                    </span>
+                    <StatusBadge status={p.status} />
+                  </div>
+                </div>
+              ))
+            )}
           </CardContent>
         </Card>
 

@@ -2,6 +2,9 @@ import { relations } from "drizzle-orm";
 import {
   boolean,
   index,
+  integer,
+  jsonb,
+  numeric,
   pgEnum,
   pgTable,
   text,
@@ -47,6 +50,25 @@ export const invitationStatusEnum = pgEnum("invitation_status", [
   "REVOKED",
   "EXPIRED",
 ]);
+
+export const warehouseStatusEnum = pgEnum("warehouse_status", [
+  "ACTIVE",
+  "INACTIVE",
+  "MAINTENANCE",
+]);
+
+export const productStatusEnum = pgEnum("product_status", [
+  "ACTIVE",
+  "INACTIVE",
+  "DISCONTINUED",
+]);
+
+export interface ProductDimensions {
+  length?: number;
+  width?: number;
+  height?: number;
+  unit?: string;
+}
 
 // --- TABLES ---
 export const organizations = pgTable("organizations", {
@@ -178,6 +200,144 @@ export const activityEvents = pgTable(
   }),
 );
 
+export const warehouses = pgTable(
+  "warehouses",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    code: varchar("code", { length: 64 }).notNull(),
+    name: varchar("name", { length: 200 }).notNull(),
+    description: text("description"),
+    address: text("address").notNull(),
+    city: varchar("city", { length: 120 }).notNull(),
+    state: varchar("state", { length: 120 }),
+    country: varchar("country", { length: 120 }).notNull(),
+    postalCode: varchar("postal_code", { length: 32 }),
+    latitude: numeric("latitude", { precision: 9, scale: 6 }),
+    longitude: numeric("longitude", { precision: 9, scale: 6 }),
+    capacity: integer("capacity"),
+    capacityUnit: varchar("capacity_unit", { length: 32 }),
+    status: warehouseStatusEnum("status").default("ACTIVE").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    orgCodeUnique: unique("uq_warehouses_org_code").on(
+      table.organizationId,
+      table.code,
+    ),
+    orgStatusIdx: index("idx_warehouses_org_status").on(
+      table.organizationId,
+      table.status,
+    ),
+  }),
+);
+
+export const warehouseAssignments = pgTable(
+  "warehouse_assignments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    warehouseId: uuid("warehouse_id")
+      .notNull()
+      .references(() => warehouses.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    warehouseUserUnique: unique("uq_warehouse_assignments_wh_user").on(
+      table.warehouseId,
+      table.userId,
+    ),
+    orgUserIdx: index("idx_warehouse_assignments_org_user").on(
+      table.organizationId,
+      table.userId,
+    ),
+  }),
+);
+
+export const products = pgTable(
+  "products",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    ownerUserId: uuid("owner_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    sku: varchar("sku", { length: 64 }).notNull(),
+    name: varchar("name", { length: 200 }).notNull(),
+    description: text("description"),
+    category: varchar("category", { length: 100 }).notNull(),
+    brand: varchar("brand", { length: 120 }),
+    unitPrice: numeric("unit_price", { precision: 12, scale: 2 }),
+    currency: varchar("currency", { length: 3 }).default("INR").notNull(),
+    weight: numeric("weight", { precision: 10, scale: 3 }),
+    dimensions: jsonb("dimensions").$type<ProductDimensions>(),
+    status: productStatusEnum("status").default("ACTIVE").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    orgSkuUnique: unique("uq_products_org_sku").on(
+      table.organizationId,
+      table.sku,
+    ),
+    orgStatusCatIdx: index("idx_products_org_status_cat").on(
+      table.organizationId,
+      table.status,
+      table.category,
+    ),
+    orgOwnerIdx: index("idx_products_org_owner").on(
+      table.organizationId,
+      table.ownerUserId,
+    ),
+  }),
+);
+
+export const warehouseProducts = pgTable(
+  "warehouse_products",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    warehouseId: uuid("warehouse_id")
+      .notNull()
+      .references(() => warehouses.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    warehouseProductUnique: unique("uq_warehouse_products_wh_prod").on(
+      table.warehouseId,
+      table.productId,
+    ),
+    orgIdx: index("idx_warehouse_products_org").on(table.organizationId),
+  }),
+);
+
 // --- RELATIONS ---
 export const usersRelations = relations(users, ({ one, many }) => ({
   activeOrganization: one(organizations, {
@@ -186,12 +346,16 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   }),
   memberships: many(organizationMemberships),
   sessions: many(authSessions),
+  warehouseAssignments: many(warehouseAssignments),
+  ownedProducts: many(products),
 }));
 
 export const organizationsRelations = relations(organizations, ({ many }) => ({
   memberships: many(organizationMemberships),
   invitations: many(organizationInvitations),
   activityEvents: many(activityEvents),
+  warehouses: many(warehouses),
+  products: many(products),
 }));
 
 export const organizationMembershipsRelations = relations(
@@ -240,6 +404,63 @@ export const activityEventsRelations = relations(activityEvents, ({ one }) => ({
   }),
 }));
 
+export const warehousesRelations = relations(warehouses, ({ one, many }) => ({
+  organization: one(organizations, {
+    fields: [warehouses.organizationId],
+    references: [organizations.id],
+  }),
+  assignments: many(warehouseAssignments),
+  warehouseProducts: many(warehouseProducts),
+}));
+
+export const warehouseAssignmentsRelations = relations(
+  warehouseAssignments,
+  ({ one }) => ({
+    organization: one(organizations, {
+      fields: [warehouseAssignments.organizationId],
+      references: [organizations.id],
+    }),
+    warehouse: one(warehouses, {
+      fields: [warehouseAssignments.warehouseId],
+      references: [warehouses.id],
+    }),
+    user: one(users, {
+      fields: [warehouseAssignments.userId],
+      references: [users.id],
+    }),
+  }),
+);
+
+export const productsRelations = relations(products, ({ one, many }) => ({
+  organization: one(organizations, {
+    fields: [products.organizationId],
+    references: [organizations.id],
+  }),
+  owner: one(users, {
+    fields: [products.ownerUserId],
+    references: [users.id],
+  }),
+  warehouseProducts: many(warehouseProducts),
+}));
+
+export const warehouseProductsRelations = relations(
+  warehouseProducts,
+  ({ one }) => ({
+    organization: one(organizations, {
+      fields: [warehouseProducts.organizationId],
+      references: [organizations.id],
+    }),
+    warehouse: one(warehouses, {
+      fields: [warehouseProducts.warehouseId],
+      references: [warehouses.id],
+    }),
+    product: one(products, {
+      fields: [warehouseProducts.productId],
+      references: [products.id],
+    }),
+  }),
+);
+
 // --- TYPE INFERENCES ---
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
@@ -262,3 +483,15 @@ export type OrganizationInvitation =
   typeof organizationInvitations.$inferSelect;
 export type InvitationStatus = (typeof invitationStatusEnum.enumValues)[number];
 export type ActivityEvent = typeof activityEvents.$inferSelect;
+
+export type WarehouseRecord = typeof warehouses.$inferSelect;
+export type NewWarehouseRecord = typeof warehouses.$inferInsert;
+export type WarehouseStatusValue = (typeof warehouseStatusEnum.enumValues)[number];
+
+export type WarehouseAssignment = typeof warehouseAssignments.$inferSelect;
+
+export type ProductRecord = typeof products.$inferSelect;
+export type NewProductRecord = typeof products.$inferInsert;
+export type ProductStatusValue = (typeof productStatusEnum.enumValues)[number];
+
+export type WarehouseProduct = typeof warehouseProducts.$inferSelect;

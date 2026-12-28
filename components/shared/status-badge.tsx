@@ -48,6 +48,10 @@ const TONE_MAP: Record<string, Tone> = {
   Operational: 'success',
   'High Load': 'warning',
   Maintenance: 'neutral',
+  ACTIVE: 'success',
+  INACTIVE: 'neutral',
+  MAINTENANCE: 'warning',
+  DISCONTINUED: 'danger',
   // Inventory
   'In Stock': 'success',
   'Low Stock': 'warning',

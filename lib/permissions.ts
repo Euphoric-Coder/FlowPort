@@ -21,6 +21,15 @@ export type Permission =
   | "orders:view"
   | "shipments:view"
   | "warehouses:view"
+  | "warehouses:create"
+  | "warehouses:update"
+  | "warehouses:deactivate"
+  | "warehouses:assign_managers"
+  | "products:view"
+  | "products:create"
+  | "products:update"
+  | "products:deactivate"
+  | "warehouse_products:manage"
   | "inventory:view"
   | "fleet:view"
   | "routes:view"
@@ -48,6 +57,15 @@ const ROLE_PERMISSIONS: Record<AppRole, readonly Permission[]> = {
     "orders:view",
     "shipments:view",
     "warehouses:view",
+    "warehouses:create",
+    "warehouses:update",
+    "warehouses:deactivate",
+    "warehouses:assign_managers",
+    "products:view",
+    "products:create",
+    "products:update",
+    "products:deactivate",
+    "warehouse_products:manage",
     "inventory:view",
     "fleet:view",
     "routes:view",
@@ -58,16 +76,25 @@ const ROLE_PERMISSIONS: Record<AppRole, readonly Permission[]> = {
     "org:view_activity",
     "orders:view",
     "shipments:view",
+    "warehouses:view",
+    "warehouses:update",
+    "products:view",
+    "products:create",
+    "products:update",
+    "warehouse_products:manage",
     "analytics:view",
     "ai:view",
   ],
   WAREHOUSE_MANAGER: [
     "org:view_activity",
     "warehouses:view",
+    "products:view",
+    "warehouse_products:manage",
     "inventory:view",
   ],
   FLEET_MANAGER: [
     "org:view_activity",
+    "warehouses:view",
     "fleet:view",
     "routes:view",
     "shipments:view",
@@ -75,10 +102,15 @@ const ROLE_PERMISSIONS: Record<AppRole, readonly Permission[]> = {
   MERCHANT: [
     "org:view_activity",
     "orders:view",
+    "products:view",
+    "products:create",
+    "products:update",
+    "products:deactivate",
     "inventory:view",
   ],
   DRIVER: [
     "org:view_activity",
+    "warehouses:view",
     "shipments:view",
     "routes:view",
   ],
@@ -104,6 +136,7 @@ const ROLE_ALLOWED_ROUTES: Record<AppRole, readonly string[]> = {
     "/dashboard/orders",
     "/dashboard/shipments",
     "/dashboard/warehouses",
+    "/dashboard/products",
     "/dashboard/inventory",
     "/dashboard/fleet",
     "/dashboard/routes",
@@ -117,6 +150,8 @@ const ROLE_ALLOWED_ROUTES: Record<AppRole, readonly string[]> = {
     "/dashboard",
     "/dashboard/orders",
     "/dashboard/shipments",
+    "/dashboard/warehouses",
+    "/dashboard/products",
     "/dashboard/analytics",
     "/dashboard/ai-control-tower",
     "/dashboard/notifications",
@@ -126,6 +161,7 @@ const ROLE_ALLOWED_ROUTES: Record<AppRole, readonly string[]> = {
   WAREHOUSE_MANAGER: [
     "/dashboard",
     "/dashboard/warehouses",
+    "/dashboard/products",
     "/dashboard/inventory",
     "/dashboard/notifications",
     "/dashboard/settings",
@@ -133,6 +169,7 @@ const ROLE_ALLOWED_ROUTES: Record<AppRole, readonly string[]> = {
   ],
   FLEET_MANAGER: [
     "/dashboard",
+    "/dashboard/warehouses",
     "/dashboard/fleet",
     "/dashboard/routes",
     "/dashboard/shipments",
@@ -143,6 +180,7 @@ const ROLE_ALLOWED_ROUTES: Record<AppRole, readonly string[]> = {
   MERCHANT: [
     "/dashboard",
     "/dashboard/orders",
+    "/dashboard/products",
     "/dashboard/inventory",
     "/dashboard/notifications",
     "/dashboard/settings",
@@ -150,6 +188,7 @@ const ROLE_ALLOWED_ROUTES: Record<AppRole, readonly string[]> = {
   ],
   DRIVER: [
     "/dashboard",
+    "/dashboard/warehouses",
     "/dashboard/shipments",
     "/dashboard/routes",
     "/dashboard/notifications",
@@ -175,7 +214,6 @@ export function hasPermission(
     return isPlatformAdmin === true;
   }
   if (!role) return false;
-  // Never let an organization membership grant platform:manage
   if (role === "PLATFORM_ADMIN" && !isPlatformAdmin) {
     return false;
   }

@@ -15,6 +15,13 @@
       "when": 1797373990222,
       "tag": "0001_omniscient_randall_flagg",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797896643031,
+      "tag": "0002_thick_shape",
+      "breakpoints": true
     }
   ]
 }

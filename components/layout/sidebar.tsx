@@ -13,6 +13,7 @@ import {
   Gauge,
   LayoutDashboard,
   MapPinned,
+  Package,
   Settings,
   Sparkles,
   Truck,
@@ -41,6 +42,7 @@ export const navGroups = [
     section: 'Operations',
     items: [
       { href: '/dashboard/warehouses', label: 'Warehouses', icon: Warehouse },
+      { href: '/dashboard/products', label: 'Products', icon: Package },
       { href: '/dashboard/inventory', label: 'Inventory', icon: Boxes },
       { href: '/dashboard/fleet', label: 'Fleet Management', icon: Gauge },
       { href: '/dashboard/routes', label: 'Route Planning', icon: MapPinned },
